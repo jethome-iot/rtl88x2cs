@@ -4114,6 +4114,19 @@ int rtw_rsn_sync_pmkid(_adapter *adapter, u8 *ie, uint ie_len, int i_ent)
 	if (i_ent < 0 && info.pmkid_cnt == 0)
 		goto exit;
 
+	/*
+	 * The RSNE ends before the PMKID Count field, so pmkid_list is NULL and
+	 * there is no room to append a PMKID in place. This happens when a
+	 * PMKSA cached for the BSSID (e.g. from SAE) outlives a change of the
+	 * AP to WPA2-PSK: the supplicant's PSK RSNE carries no PMKID field.
+	 * Send the RSNE unchanged.
+	 */
+	if (!info.pmkid_list) {
+		RTW_INFO(FUNC_ADPT_FMT" RSNE has no PMKID field, keep it unchanged\n"
+			, FUNC_ADPT_ARG(adapter));
+		goto exit;
+	}
+
 	if (i_ent >= 0 && info.pmkid_cnt == 1 && _rtw_memcmp(info.pmkid_list, sec->PMKIDList[i_ent].PMKID, 16)) {
 		RTW_INFO(FUNC_ADPT_FMT" has carried the same PMKID:"KEY_FMT"\n"
 			, FUNC_ADPT_ARG(adapter), KEY_ARG(&sec->PMKIDList[i_ent].PMKID));
