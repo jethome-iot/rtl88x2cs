@@ -4048,21 +4048,19 @@ static int rtw_cfg80211_set_wpa_ie(_adapter *padapter, u8 *pie, size_t ielen)
 	}
 
 	{/* RSNXE: send it to the AP as userspace built it */
-		sint rsnx_ielen = 0;
-		u8 *rsnx_ie;
+		const u8 *rsnx_ie;
 
-		rsnx_ie = rtw_get_ie(buf, EID_RSNX, &rsnx_ielen, ielen);
 		/*
-		 * rtw_get_ie() does not check that the element fits in the
-		 * buffer, and the cfg80211 wext path of older kernels passes
-		 * the IEs unvalidated: keep the element inside buf.
+		 * The cfg80211 wext path of older kernels passes the IEs
+		 * unvalidated; cfg80211_find_ie() returns only an element that
+		 * lies inside the buffer.
 		 */
-		if (rsnx_ie && rsnx_ie + 2 + rsnx_ielen <= buf + ielen
-		    && rsnx_ielen + 2 <= MAX_RSNX_IE_LEN) {
-			RTW_INFO("got rsnx_ie, rsnx_ielen:%d\n", rsnx_ielen + 2);
+		rsnx_ie = cfg80211_find_ie(EID_RSNX, buf, ielen);
+		if (rsnx_ie && rsnx_ie[1] + 2 <= MAX_RSNX_IE_LEN) {
+			RTW_INFO("got rsnx_ie, rsnx_ielen:%d\n", rsnx_ie[1] + 2);
 			/* publish the length only after the element is in place */
-			_rtw_memcpy(padapter->securitypriv.rsnx_ie, rsnx_ie, rsnx_ielen + 2);
-			padapter->securitypriv.rsnx_ie_len = rsnx_ielen + 2;
+			_rtw_memcpy(padapter->securitypriv.rsnx_ie, rsnx_ie, rsnx_ie[1] + 2);
+			padapter->securitypriv.rsnx_ie_len = rsnx_ie[1] + 2;
 		}
 	}
 
