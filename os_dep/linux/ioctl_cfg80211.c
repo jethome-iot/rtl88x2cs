@@ -4385,6 +4385,8 @@ static int cfg80211_rtw_connect(struct wiphy *wiphy, struct net_device *ndev,
 
 	if (rtw_check_connect_sae_ext_auth(sme)) {
 		sme->auth_type = NL80211_AUTHTYPE_SAE;
+		/* kernels without the FILS auth types take SAE from here */
+		psecuritypriv->auth_type = MLME_AUTHTYPE_SAE;
 		RTW_INFO("%s use SAE auth for SAE AKM\n", __FUNCTION__);
 	}
 
