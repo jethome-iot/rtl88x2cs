@@ -9150,11 +9150,15 @@ void _issue_assocreq(_adapter *padapter, u8 is_reassoc)
 	}
 
 	/* RSNXE follows VHT Capabilities and Operating Mode Notification */
-	if (padapter->securitypriv.rsnx_ie_len > 0) {
-		_rtw_memcpy(pframe, padapter->securitypriv.rsnx_ie,
-			    padapter->securitypriv.rsnx_ie_len);
-		pframe += padapter->securitypriv.rsnx_ie_len;
-		pattrib->pktlen += padapter->securitypriv.rsnx_ie_len;
+	{
+		/* read the length once: a new connect may rewrite it meanwhile */
+		int rsnx_len = padapter->securitypriv.rsnx_ie_len;
+
+		if (rsnx_len > 0 && rsnx_len <= MAX_RSNX_IE_LEN) {
+			_rtw_memcpy(pframe, padapter->securitypriv.rsnx_ie, rsnx_len);
+			pframe += rsnx_len;
+			pattrib->pktlen += rsnx_len;
+		}
 	}
 
 #ifdef CONFIG_RTW_TOKEN_BASED_XMIT

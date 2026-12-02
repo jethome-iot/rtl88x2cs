@@ -4054,8 +4054,9 @@ static int rtw_cfg80211_set_wpa_ie(_adapter *padapter, u8 *pie, size_t ielen)
 		rsnx_ie = rtw_get_ie(buf, EID_RSNX, &rsnx_ielen, ielen);
 		if (rsnx_ie && rsnx_ielen + 2 <= MAX_RSNX_IE_LEN) {
 			RTW_INFO("got rsnx_ie, rsnx_ielen:%d\n", rsnx_ielen + 2);
-			padapter->securitypriv.rsnx_ie_len = rsnx_ielen + 2;
+			/* publish the length only after the element is in place */
 			_rtw_memcpy(padapter->securitypriv.rsnx_ie, rsnx_ie, rsnx_ielen + 2);
+			padapter->securitypriv.rsnx_ie_len = rsnx_ielen + 2;
 		}
 	}
 
