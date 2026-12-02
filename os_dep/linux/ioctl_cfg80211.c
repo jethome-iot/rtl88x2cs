@@ -4324,7 +4324,8 @@ static bool rtw_check_connect_sae_compat(struct cfg80211_connect_params *sme)
 #define rtw_check_connect_sae_compat(sme)	false
 #endif
 
-#if (KERNEL_VERSION(4, 17, 0) <= LINUX_VERSION_CODE)
+#if (KERNEL_VERSION(4, 17, 0) <= LINUX_VERSION_CODE) \
+    || defined(CONFIG_KERNEL_PATCH_EXTERNAL_AUTH)
 /*
  * wpa_supplicant runs SAE through external authentication for this driver,
  * but in its connect path a network auth_alg setting overrides the SAE
