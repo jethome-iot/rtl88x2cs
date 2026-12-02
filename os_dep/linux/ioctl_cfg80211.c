@@ -4052,7 +4052,13 @@ static int rtw_cfg80211_set_wpa_ie(_adapter *padapter, u8 *pie, size_t ielen)
 		u8 *rsnx_ie;
 
 		rsnx_ie = rtw_get_ie(buf, EID_RSNX, &rsnx_ielen, ielen);
-		if (rsnx_ie && rsnx_ielen + 2 <= MAX_RSNX_IE_LEN) {
+		/*
+		 * rtw_get_ie() does not check that the element fits in the
+		 * buffer, and the cfg80211 wext path of older kernels passes
+		 * the IEs unvalidated: keep the element inside buf.
+		 */
+		if (rsnx_ie && rsnx_ie + 2 + rsnx_ielen <= buf + ielen
+		    && rsnx_ielen + 2 <= MAX_RSNX_IE_LEN) {
 			RTW_INFO("got rsnx_ie, rsnx_ielen:%d\n", rsnx_ielen + 2);
 			/* publish the length only after the element is in place */
 			_rtw_memcpy(padapter->securitypriv.rsnx_ie, rsnx_ie, rsnx_ielen + 2);
