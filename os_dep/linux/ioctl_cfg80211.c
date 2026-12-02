@@ -4055,7 +4055,7 @@ static int rtw_cfg80211_set_wpa_ie(_adapter *padapter, u8 *pie, size_t ielen)
 		 * unvalidated; cfg80211_find_ie() returns only an element that
 		 * lies inside the buffer.
 		 */
-		rsnx_ie = cfg80211_find_ie(EID_RSNX, buf, ielen);
+		rsnx_ie = cfg80211_find_ie((u8)EID_RSNX, buf, ielen);
 		if (rsnx_ie && rsnx_ie[1] + 2 <= MAX_RSNX_IE_LEN) {
 			RTW_INFO("got rsnx_ie, rsnx_ielen:%d\n", rsnx_ie[1] + 2);
 			/* publish the length only after the element is in place */
