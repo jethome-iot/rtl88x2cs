@@ -3711,16 +3711,19 @@ static int rtw_cfg80211_set_wpa_version(struct security_priv *psecuritypriv, u32
 }
 
 static int rtw_cfg80211_set_auth_type(struct security_priv *psecuritypriv,
-		enum nl80211_auth_type sme_auth_type)
+		enum nl80211_auth_type sme_auth_type, bool sae)
 {
-	RTW_INFO("%s, nl80211_auth_type=%d\n", __func__, sme_auth_type);
+	RTW_INFO("%s, nl80211_auth_type=%d, sae=%d\n", __func__, sme_auth_type, sae);
 
 	/*
-	 * Both SAE overrides in cfg80211_rtw_connect() set the request's auth
-	 * type to SAE, so SAE is taken from the request on every kernel; the
-	 * auth type stored by an earlier connect does not decide this one.
+	 * SAE comes from the SAE overrides in cfg80211_rtw_connect() (sae) or
+	 * from the request, not from the auth type stored by an earlier
+	 * connect. Before nl80211 had SAE (3.8), NL80211_AUTHTYPE_AUTOMATIC
+	 * took the value of MLME_AUTHTYPE_SAE, so the request counts as SAE
+	 * only where nl80211 defines it.
 	 */
-	if (sme_auth_type == (int)MLME_AUTHTYPE_SAE) {
+	if (sae || (NL80211_AUTHTYPE_MAX >= (int)MLME_AUTHTYPE_SAE &&
+		    sme_auth_type == (int)MLME_AUTHTYPE_SAE)) {
 		psecuritypriv->auth_type = MLME_AUTHTYPE_SAE;
 		psecuritypriv->auth_alg = WLAN_AUTH_SAE;
 		return 0;
@@ -4188,7 +4191,7 @@ static int cfg80211_rtw_join_ibss(struct wiphy *wiphy, struct net_device *ndev,
 	psecuritypriv->dot11AuthAlgrthm = dot11AuthAlgrthm_Open; /* open system */
 	psecuritypriv->ndisauthtype = Ndis802_11AuthModeOpen;
 
-	ret = rtw_cfg80211_set_auth_type(psecuritypriv, NL80211_AUTHTYPE_OPEN_SYSTEM);
+	ret = rtw_cfg80211_set_auth_type(psecuritypriv, NL80211_AUTHTYPE_OPEN_SYSTEM, false);
 	rtw_set_802_11_authentication_mode(padapter, psecuritypriv->ndisauthtype);
 
 	RTW_INFO("%s: center_freq = %d\n", __func__, pch->center_freq);
@@ -4364,6 +4367,7 @@ static int cfg80211_rtw_connect(struct wiphy *wiphy, struct net_device *ndev,
 	struct rtw_wdev_priv *pwdev_priv = adapter_wdev_data(padapter);
 	struct mlme_priv *pmlmepriv = &(padapter->mlmepriv);
 	_irqL irqL;
+	bool sae = false;
 
 #if (RTW_CFG80211_BLOCK_STA_DISCON_EVENT & RTW_CFG80211_BLOCK_DISCON_WHEN_CONNECT)
 	rtw_wdev_set_not_indic_disco(pwdev_priv, 1);
@@ -4375,11 +4379,13 @@ static int cfg80211_rtw_connect(struct wiphy *wiphy, struct net_device *ndev,
 
 	if (rtw_check_connect_sae_compat(sme)) {
 		sme->auth_type = (enum nl80211_auth_type)MLME_AUTHTYPE_SAE;
+		sae = true;
 		RTW_INFO("%s set sme->auth_type for SAE compat\n", __FUNCTION__);
 	}
 
 	if (rtw_check_connect_sae_ext_auth(sme)) {
 		sme->auth_type = NL80211_AUTHTYPE_SAE;
+		sae = true;
 		RTW_INFO("%s use SAE auth for SAE AKM\n", __FUNCTION__);
 	}
 
@@ -4473,7 +4479,7 @@ static int cfg80211_rtw_connect(struct wiphy *wiphy, struct net_device *ndev,
 	}
 #endif
 
-	ret = rtw_cfg80211_set_auth_type(psecuritypriv, sme->auth_type);
+	ret = rtw_cfg80211_set_auth_type(psecuritypriv, sme->auth_type, sae);
 
 #ifdef CONFIG_WAPI_SUPPORT
 	if (psecuritypriv->dot11AuthAlgrthm == dot11AuthAlgrthm_WAPI)
