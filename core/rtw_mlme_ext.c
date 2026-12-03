@@ -9148,6 +9148,19 @@ void _issue_assocreq(_adapter *padapter, u8 is_reassoc)
 
 		i += (pIE->Length + 2);
 	}
+
+	/* RSNXE follows VHT Capabilities and Operating Mode Notification */
+	{
+		/* read the length once: a new connect may rewrite it meanwhile */
+		int rsnx_len = padapter->securitypriv.rsnx_ie_len;
+
+		if (rsnx_len > 0 && rsnx_len <= MAX_RSNX_IE_LEN) {
+			_rtw_memcpy(pframe, padapter->securitypriv.rsnx_ie, rsnx_len);
+			pframe += rsnx_len;
+			pattrib->pktlen += rsnx_len;
+		}
+	}
+
 #ifdef CONFIG_RTW_TOKEN_BASED_XMIT
 	if (padapter->tbtx_capability == _TRUE)
 		pframe = rtw_set_ie(pframe, _VENDOR_SPECIFIC_IE_, 8 , REALTEK_TBTX_IE, &(pattrib->pktlen));

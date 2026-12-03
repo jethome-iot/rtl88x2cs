@@ -3711,25 +3711,32 @@ static int rtw_cfg80211_set_wpa_version(struct security_priv *psecuritypriv, u32
 }
 
 static int rtw_cfg80211_set_auth_type(struct security_priv *psecuritypriv,
-		enum nl80211_auth_type sme_auth_type)
+		enum nl80211_auth_type sme_auth_type, bool sae)
 {
-	RTW_INFO("%s, nl80211_auth_type=%d\n", __func__, sme_auth_type);
+	RTW_INFO("%s, nl80211_auth_type=%d, sae=%d\n", __func__, sme_auth_type, sae);
 
-	if (NL80211_AUTHTYPE_MAX <= (int)MLME_AUTHTYPE_SAE) {
-		if (MLME_AUTHTYPE_SAE == psecuritypriv->auth_type) {
-			/* This case pre handle in
-			 * rtw_check_connect_sae_compat()
-			 */
-			psecuritypriv->auth_alg = WLAN_AUTH_SAE;
-			return 0;
-		}
-	} else if (sme_auth_type == (int)MLME_AUTHTYPE_SAE) {
+	/*
+	 * SAE comes from the SAE overrides in cfg80211_rtw_connect() (sae) or
+	 * from the request, not from the auth type stored by an earlier
+	 * connect. Before nl80211 had SAE (3.8), NL80211_AUTHTYPE_AUTOMATIC
+	 * took the value of MLME_AUTHTYPE_SAE, so the request counts as SAE
+	 * only where nl80211 defines it.
+	 */
+	if (sae || (NL80211_AUTHTYPE_MAX >= (int)MLME_AUTHTYPE_SAE &&
+		    sme_auth_type == (int)MLME_AUTHTYPE_SAE)) {
 		psecuritypriv->auth_type = MLME_AUTHTYPE_SAE;
 		psecuritypriv->auth_alg = WLAN_AUTH_SAE;
 		return 0;
 	}
 
-	psecuritypriv->auth_type = sme_auth_type;
+	/*
+	 * auth_type holds MLME values. NL80211_AUTHTYPE_AUTOMATIC is 4 below
+	 * 3.8, the value of MLME_AUTHTYPE_SAE, so store the MLME constant.
+	 */
+	if (sme_auth_type == NL80211_AUTHTYPE_AUTOMATIC)
+		psecuritypriv->auth_type = MLME_AUTHTYPE_AUTOMATIC;
+	else
+		psecuritypriv->auth_type = sme_auth_type;
 
 	switch (sme_auth_type) {
 	case NL80211_AUTHTYPE_AUTOMATIC:
@@ -4047,6 +4054,23 @@ static int rtw_cfg80211_set_wpa_ie(_adapter *padapter, u8 *pie, size_t ielen)
 		}
 	}
 
+	{/* RSNXE: send it to the AP as userspace built it */
+		const u8 *rsnx_ie;
+
+		/*
+		 * The cfg80211 wext path of older kernels passes the IEs
+		 * unvalidated; cfg80211_find_ie() returns only an element that
+		 * lies inside the buffer.
+		 */
+		rsnx_ie = cfg80211_find_ie((u8)EID_RSNX, buf, ielen);
+		if (rsnx_ie && rsnx_ie[1] + 2 <= MAX_RSNX_IE_LEN) {
+			RTW_INFO("got rsnx_ie, rsnx_ielen:%d\n", rsnx_ie[1] + 2);
+			/* publish the length only after the element is in place */
+			_rtw_memcpy(padapter->securitypriv.rsnx_ie, rsnx_ie, rsnx_ie[1] + 2);
+			padapter->securitypriv.rsnx_ie_len = rsnx_ie[1] + 2;
+		}
+	}
+
 	#ifdef CONFIG_P2P
 	{/* check p2p_ie for assoc req; */
 		uint p2p_ielen = 0;
@@ -4174,7 +4198,7 @@ static int cfg80211_rtw_join_ibss(struct wiphy *wiphy, struct net_device *ndev,
 	psecuritypriv->dot11AuthAlgrthm = dot11AuthAlgrthm_Open; /* open system */
 	psecuritypriv->ndisauthtype = Ndis802_11AuthModeOpen;
 
-	ret = rtw_cfg80211_set_auth_type(psecuritypriv, NL80211_AUTHTYPE_OPEN_SYSTEM);
+	ret = rtw_cfg80211_set_auth_type(psecuritypriv, NL80211_AUTHTYPE_OPEN_SYSTEM, false);
 	rtw_set_802_11_authentication_mode(padapter, psecuritypriv->ndisauthtype);
 
 	RTW_INFO("%s: center_freq = %d\n", __func__, pch->center_freq);
@@ -4311,6 +4335,32 @@ static bool rtw_check_connect_sae_compat(struct cfg80211_connect_params *sme)
 #define rtw_check_connect_sae_compat(sme)	false
 #endif
 
+#if (KERNEL_VERSION(4, 17, 0) <= LINUX_VERSION_CODE) \
+    || defined(CONFIG_KERNEL_PATCH_EXTERNAL_AUTH)
+/*
+ * wpa_supplicant runs SAE through external authentication for this driver,
+ * but in its connect path a network auth_alg setting overrides the SAE
+ * choice, so the request arrives with the SAE AKM and auth type OPEN.
+ * Open System authentication would then end in an association reject with
+ * status 53 (Invalid PMKID). Treat such a request as SAE: start_clnt_auth()
+ * still falls back to Open System when a PMKSA is cached for the BSSID.
+ */
+static bool rtw_check_connect_sae_ext_auth(struct cfg80211_connect_params *sme)
+{
+	if (!(sme->flags & CONNECT_REQ_EXTERNAL_AUTH_SUPPORT))
+		return false;
+
+	if (sme->auth_type != NL80211_AUTHTYPE_OPEN_SYSTEM &&
+	    sme->auth_type != NL80211_AUTHTYPE_AUTOMATIC)
+		return false;
+
+	return sme->crypto.n_akm_suites &&
+	       sme->crypto.akm_suites[0] == WLAN_AKM_SUITE_SAE;
+}
+#else
+#define rtw_check_connect_sae_ext_auth(sme)	false
+#endif
+
 static int cfg80211_rtw_connect(struct wiphy *wiphy, struct net_device *ndev,
 				struct cfg80211_connect_params *sme)
 {
@@ -4324,6 +4374,7 @@ static int cfg80211_rtw_connect(struct wiphy *wiphy, struct net_device *ndev,
 	struct rtw_wdev_priv *pwdev_priv = adapter_wdev_data(padapter);
 	struct mlme_priv *pmlmepriv = &(padapter->mlmepriv);
 	_irqL irqL;
+	bool sae = false;
 
 #if (RTW_CFG80211_BLOCK_STA_DISCON_EVENT & RTW_CFG80211_BLOCK_DISCON_WHEN_CONNECT)
 	rtw_wdev_set_not_indic_disco(pwdev_priv, 1);
@@ -4335,9 +4386,14 @@ static int cfg80211_rtw_connect(struct wiphy *wiphy, struct net_device *ndev,
 
 	if (rtw_check_connect_sae_compat(sme)) {
 		sme->auth_type = (enum nl80211_auth_type)MLME_AUTHTYPE_SAE;
-		psecuritypriv->auth_type = MLME_AUTHTYPE_SAE;
-		psecuritypriv->auth_alg = WLAN_AUTH_SAE;
+		sae = true;
 		RTW_INFO("%s set sme->auth_type for SAE compat\n", __FUNCTION__);
+	}
+
+	if (rtw_check_connect_sae_ext_auth(sme)) {
+		sme->auth_type = NL80211_AUTHTYPE_SAE;
+		sae = true;
+		RTW_INFO("%s use SAE auth for SAE AKM\n", __FUNCTION__);
 	}
 
 	if (pwdev_priv->block == _TRUE) {
@@ -4412,6 +4468,7 @@ static int cfg80211_rtw_connect(struct wiphy *wiphy, struct net_device *ndev,
 	psecuritypriv->ndisauthtype = Ndis802_11AuthModeOpen;
 	psecuritypriv->auth_alg = WLAN_AUTH_OPEN;
 	psecuritypriv->extauth_status = WLAN_STATUS_UNSPECIFIED_FAILURE;
+	psecuritypriv->rsnx_ie_len = 0;
 
 #ifdef CONFIG_WAPI_SUPPORT
 	padapter->wapiInfo.bWapiEnable = false;
@@ -4429,7 +4486,7 @@ static int cfg80211_rtw_connect(struct wiphy *wiphy, struct net_device *ndev,
 	}
 #endif
 
-	ret = rtw_cfg80211_set_auth_type(psecuritypriv, sme->auth_type);
+	ret = rtw_cfg80211_set_auth_type(psecuritypriv, sme->auth_type, sae);
 
 #ifdef CONFIG_WAPI_SUPPORT
 	if (psecuritypriv->dot11AuthAlgrthm == dot11AuthAlgrthm_WAPI)
@@ -4760,7 +4817,7 @@ static void _rtw_set_pmksa(struct net_device *ndev,
 
 			_rtw_memcpy(psecuritypriv->PMKIDList[index].PMKID, pmkid, WLAN_PMKID_LEN);
 			psecuritypriv->PMKIDList[index].bUsed = _TRUE;
-			psecuritypriv->PMKIDIndex = index + 1;
+			psecuritypriv->PMKIDIndex = (index + 1) % NUM_PMKID_CACHE;
 			blInserted = _TRUE;
 			break;
 		}
@@ -4776,7 +4833,7 @@ static void _rtw_set_pmksa(struct net_device *ndev,
 
 		psecuritypriv->PMKIDList[psecuritypriv->PMKIDIndex].bUsed = _TRUE;
 		psecuritypriv->PMKIDIndex++ ;
-		if (psecuritypriv->PMKIDIndex == 16)
+		if (psecuritypriv->PMKIDIndex == NUM_PMKID_CACHE)
 			psecuritypriv->PMKIDIndex = 0;
 	}
 }
@@ -6740,7 +6797,10 @@ static int	cfg80211_rtw_assoc(struct wiphy *wiphy, struct net_device *ndev,
 
 void rtw_cfg80211_external_auth_request(_adapter *padapter, union recv_frame *rframe)
 {
-	struct rtw_external_auth_params params;
+#if (KERNEL_VERSION(4, 17, 0) <= LINUX_VERSION_CODE) \
+    || defined(CONFIG_KERNEL_PATCH_EXTERNAL_AUTH)
+	struct cfg80211_external_auth_params params;
+#endif
 	struct wireless_dev *wdev = padapter->rtw_wdev;
 	struct net_device *netdev = wdev_to_ndev(wdev);
 	struct mlme_ext_priv *pmlmeext = &(padapter->mlmeextpriv);
@@ -6756,15 +6816,21 @@ void rtw_cfg80211_external_auth_request(_adapter *padapter, union recv_frame *rf
 
 #if (KERNEL_VERSION(4, 17, 0) <= LINUX_VERSION_CODE) \
     || defined(CONFIG_KERNEL_PATCH_EXTERNAL_AUTH)
-	params.action = EXTERNAL_AUTH_START;
+	/*
+	 * cfg80211 reads every field of its own structure (pmkid since 5.1,
+	 * mld_addr since 6.3), so build that structure and zero the fields
+	 * this driver does not set.
+	 */
+	_rtw_memset(&params, 0, sizeof(params));
+	params.action = NL80211_EXTERNAL_AUTH_START;
 	_rtw_memcpy(params.bssid, get_my_bssid(&pmlmeinfo->network), ETH_ALEN);
 	params.ssid.ssid_len = pmlmeinfo->network.Ssid.SsidLength;
 	_rtw_memcpy(params.ssid.ssid, pmlmeinfo->network.Ssid.Ssid,
 		pmlmeinfo->network.Ssid.SsidLength);
-	params.key_mgmt_suite = 0x8ac0f00;
+	/* SAE AKM as the selector bytes 00-0F-AC-08, the form every wpa_supplicant accepts */
+	params.key_mgmt_suite = (__force u32)cpu_to_be32(WLAN_AKM_SUITE_SAE);
 
-	cfg80211_external_auth_request(netdev,
-		(struct cfg80211_external_auth_params *)&params, GFP_ATOMIC);
+	cfg80211_external_auth_request(netdev, &params, GFP_ATOMIC);
 #elif (KERNEL_VERSION(2, 6, 37) <= LINUX_VERSION_CODE)
 	set_frame_sub_type(frame, WIFI_AUTH);
 
@@ -8179,16 +8245,14 @@ static void cfg80211_rtw_update_mgmt_frame_register(struct wiphy *wiphy,
 #endif
 
 {
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0))
-	u32 rtw_mask = BIT(IEEE80211_STYPE_PROBE_REQ >> 4);
-#endif
-
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 6, 0))
 	struct net_device *ndev = wdev_to_ndev(wdev);
 #endif
 	_adapter *adapter;
-
 	struct rtw_wdev_priv *pwdev_priv;
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0))
+	bool reg;
+#endif
 
 	if (ndev == NULL)
 		goto exit;
@@ -8200,15 +8264,7 @@ static void cfg80211_rtw_update_mgmt_frame_register(struct wiphy *wiphy,
 #ifdef CONFIG_DEBUG_CFG80211
 	RTW_INFO(FUNC_ADPT_FMT" frame_type:%x, reg:%d\n", FUNC_ADPT_ARG(adapter),
 		frame_type, reg);
-#else
-	RTW_INFO(FUNC_ADPT_FMT " old_regs:%x new_regs:%x\n",
-		 FUNC_ADPT_ARG(adapter), pwdev_priv->mgmt_mask, upd->interface_stypes);
 #endif
-#endif
-
-	/* Wait QC Verify */
-	return;
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 8, 0))
 	switch (frame_type) {
 	case IEEE80211_STYPE_AUTH: /* 0x00B0 */
 		if (reg > 0)
@@ -8234,9 +8290,15 @@ static void cfg80211_rtw_update_mgmt_frame_register(struct wiphy *wiphy,
 		break;
 	}
 #else
-	if ((upd->interface_stypes & rtw_mask) == (pwdev_priv->mgmt_mask & rtw_mask))
- 		return;
+	RTW_INFO(FUNC_ADPT_FMT " old_regs:%x new_regs:%x\n",
+		 FUNC_ADPT_ARG(adapter), pwdev_priv->mgmt_mask, upd->interface_stypes);
 
+	/* Same policy as the per-frame callback: report AUTH frames only */
+	reg = upd->interface_stypes & BIT(IEEE80211_STYPE_AUTH >> 4);
+	if (reg)
+		SET_CFG80211_REPORT_MGMT(pwdev_priv, IEEE80211_STYPE_AUTH, reg);
+	else
+		CLR_CFG80211_REPORT_MGMT(pwdev_priv, IEEE80211_STYPE_AUTH, reg);
 
 	pwdev_priv->mgmt_mask = upd->interface_stypes;
 #endif
@@ -10459,11 +10521,26 @@ static int cfg80211_rtw_external_auth(struct wiphy *wiphy, struct net_device *de
 	struct cfg80211_external_auth_params *params)
 {
 	PADAPTER padapter = (_adapter *)rtw_netdev_priv(dev);
+	struct rtw_external_auth_params rtw_params;
 
 	RTW_INFO(FUNC_NDEV_FMT"\n", FUNC_NDEV_ARG(dev));
 
-	rtw_cfg80211_external_auth_status(wiphy, dev,
-		(struct rtw_external_auth_params *)params);
+	/*
+	 * The layouts differ: cfg80211 carries pmkid as a pointer (5.1+),
+	 * rtw_external_auth_params as an array. Copy field by field.
+	 */
+	_rtw_memset(&rtw_params, 0, sizeof(rtw_params));
+	rtw_params.action = (enum external_auth_action)params->action;
+	_rtw_memcpy(rtw_params.bssid, params->bssid, ETH_ALEN);
+	rtw_params.ssid = params->ssid;
+	rtw_params.key_mgmt_suite = params->key_mgmt_suite;
+	rtw_params.status = params->status;
+#if (KERNEL_VERSION(5, 1, 0) <= LINUX_VERSION_CODE)
+	if (params->pmkid)
+		_rtw_memcpy(rtw_params.pmkid, params->pmkid, PMKID_LEN);
+#endif
+
+	rtw_cfg80211_external_auth_status(wiphy, dev, &rtw_params);
 
 	return 0;
 }
