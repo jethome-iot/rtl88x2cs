@@ -3729,7 +3729,14 @@ static int rtw_cfg80211_set_auth_type(struct security_priv *psecuritypriv,
 		return 0;
 	}
 
-	psecuritypriv->auth_type = sme_auth_type;
+	/*
+	 * auth_type holds MLME values. NL80211_AUTHTYPE_AUTOMATIC is 4 below
+	 * 3.8, the value of MLME_AUTHTYPE_SAE, so store the MLME constant.
+	 */
+	if (sme_auth_type == NL80211_AUTHTYPE_AUTOMATIC)
+		psecuritypriv->auth_type = MLME_AUTHTYPE_AUTOMATIC;
+	else
+		psecuritypriv->auth_type = sme_auth_type;
 
 	switch (sme_auth_type) {
 	case NL80211_AUTHTYPE_AUTOMATIC:
