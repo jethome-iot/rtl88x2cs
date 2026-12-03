@@ -3715,15 +3715,12 @@ static int rtw_cfg80211_set_auth_type(struct security_priv *psecuritypriv,
 {
 	RTW_INFO("%s, nl80211_auth_type=%d\n", __func__, sme_auth_type);
 
-	if (NL80211_AUTHTYPE_MAX <= (int)MLME_AUTHTYPE_SAE) {
-		if (MLME_AUTHTYPE_SAE == psecuritypriv->auth_type) {
-			/* This case pre handle in
-			 * rtw_check_connect_sae_compat()
-			 */
-			psecuritypriv->auth_alg = WLAN_AUTH_SAE;
-			return 0;
-		}
-	} else if (sme_auth_type == (int)MLME_AUTHTYPE_SAE) {
+	/*
+	 * Both SAE overrides in cfg80211_rtw_connect() set the request's auth
+	 * type to SAE, so SAE is taken from the request on every kernel; the
+	 * auth type stored by an earlier connect does not decide this one.
+	 */
+	if (sme_auth_type == (int)MLME_AUTHTYPE_SAE) {
 		psecuritypriv->auth_type = MLME_AUTHTYPE_SAE;
 		psecuritypriv->auth_alg = WLAN_AUTH_SAE;
 		return 0;
@@ -4378,15 +4375,11 @@ static int cfg80211_rtw_connect(struct wiphy *wiphy, struct net_device *ndev,
 
 	if (rtw_check_connect_sae_compat(sme)) {
 		sme->auth_type = (enum nl80211_auth_type)MLME_AUTHTYPE_SAE;
-		psecuritypriv->auth_type = MLME_AUTHTYPE_SAE;
-		psecuritypriv->auth_alg = WLAN_AUTH_SAE;
 		RTW_INFO("%s set sme->auth_type for SAE compat\n", __FUNCTION__);
 	}
 
 	if (rtw_check_connect_sae_ext_auth(sme)) {
 		sme->auth_type = NL80211_AUTHTYPE_SAE;
-		/* kernels without the FILS auth types take SAE from here */
-		psecuritypriv->auth_type = MLME_AUTHTYPE_SAE;
 		RTW_INFO("%s use SAE auth for SAE AKM\n", __FUNCTION__);
 	}
 
