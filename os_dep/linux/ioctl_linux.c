@@ -1046,6 +1046,9 @@ static int rtw_set_wpa_ie(_adapter *padapter, char *pie, unsigned short ielen)
 	struct wifidirect_info *pwdinfo = &padapter->wdinfo;
 #endif /* CONFIG_P2P */
 
+	/* the RSNXE is taken from cfg80211 connect IEs only */
+	padapter->securitypriv.rsnx_ie_len = 0;
+
 	if ((ielen > MAX_WPA_IE_LEN) || (pie == NULL)) {
 		_clr_fwstate_(&padapter->mlmepriv, WIFI_UNDER_WPS);
 		if (pie == NULL)
@@ -1504,7 +1507,7 @@ static int rtw_wx_set_pmkid(struct net_device *dev,
 
 				_rtw_memcpy(psecuritypriv->PMKIDList[j].PMKID, pPMK->pmkid, IW_PMKID_LEN);
 				psecuritypriv->PMKIDList[j].bUsed = _TRUE;
-				psecuritypriv->PMKIDIndex = j + 1;
+				psecuritypriv->PMKIDIndex = (j + 1) % NUM_PMKID_CACHE;
 				blInserted = _TRUE;
 				break;
 			}
@@ -1520,7 +1523,7 @@ static int rtw_wx_set_pmkid(struct net_device *dev,
 
 			psecuritypriv->PMKIDList[psecuritypriv->PMKIDIndex].bUsed = _TRUE;
 			psecuritypriv->PMKIDIndex++ ;
-			if (psecuritypriv->PMKIDIndex == 16)
+			if (psecuritypriv->PMKIDIndex == NUM_PMKID_CACHE)
 				psecuritypriv->PMKIDIndex = 0;
 		}
 	} else if (pPMK->cmd == IW_PMKSA_REMOVE) {
