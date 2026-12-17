@@ -1226,6 +1226,10 @@ struct dvobj_priv {
 	u8	Queue2Pipe[HW_QUEUE_ENTRY];/* for out pipe mapping */
 
 	u8	irq_alloc;
+#ifdef CONFIG_SDIO_HCI
+	/* the host cut the card power in system suspend */
+	u8	sdio_pm_power_off;
+#endif
 	ATOMIC_T continual_io_error;
 
 	ATOMIC_T disable_func;

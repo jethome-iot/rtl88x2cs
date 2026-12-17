@@ -1183,6 +1183,22 @@ static void rtw_dev_shutdown(struct device *dev)
 extern int pm_netdev_open(struct net_device *pnetdev, u8 bnormal);
 extern int pm_netdev_close(struct net_device *pnetdev, u8 bnormal);
 
+/*
+ * Whether the SDIO host can keep the card powered across system suspend.
+ * Without CONFIG_RTW_SDIO_PM_KEEP_POWER the driver never asks for it.
+ */
+static bool rtw_sdio_host_keep_power(struct sdio_func *func)
+{
+#if defined(CONFIG_RTW_SDIO_PM_KEEP_POWER) && (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 34))
+	mmc_pm_flag_t pm_flag = sdio_get_host_pm_caps(func);
+
+	RTW_INFO("cmd: %s: suspend: PM flag = 0x%x\n", sdio_func_id(func), pm_flag);
+	return (pm_flag & MMC_PM_KEEP_POWER) ? true : false;
+#else
+	return false;
+#endif
+}
+
 static int rtw_sdio_suspend(struct device *dev)
 {
 	struct sdio_func *func = dev_to_sdio_func(dev);
@@ -1190,12 +1206,8 @@ static int rtw_sdio_suspend(struct device *dev)
 	struct pwrctrl_priv *pwrpriv = NULL;
 	_adapter *padapter = NULL;
 	struct debug_priv *pdbgpriv = NULL;
+	bool keep_power;
 	int ret = 0;
-#ifdef CONFIG_RTW_SDIO_PM_KEEP_POWER
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 34))
-	mmc_pm_flag_t pm_flag = 0;
-#endif
-#endif
 
 	if (dev == NULL)
 		goto exit;
@@ -1207,39 +1219,42 @@ static int rtw_sdio_suspend(struct device *dev)
 	pwrpriv = dvobj_to_pwrctl(psdpriv);
 	padapter = dvobj_get_primary_adapter(psdpriv);
 	pdbgpriv = &psdpriv->drv_dbg;
+
+	/* Decide before tearing anything down: a failed suspend is never resumed. */
+	keep_power = rtw_sdio_host_keep_power(func);
+#if defined(CONFIG_WOWLAN) || defined(CONFIG_AP_WOWLAN)
+	if (!keep_power) {
+		RTW_INFO("%s: cannot remain alive while host is suspended\n", sdio_func_id(func));
+		pdbgpriv->dbg_suspend_error_cnt++;
+		return -ENOSYS;
+	}
+#endif
+
 	if (rtw_is_drv_stopped(padapter)) {
 		RTW_INFO("%s bDriverStopped == _TRUE\n", __func__);
-		goto exit;
-	}
-
-	if (pwrpriv->bInSuspend == _TRUE) {
+	} else if (pwrpriv->bInSuspend == _TRUE) {
 		RTW_INFO("%s bInSuspend = %d\n", __func__, pwrpriv->bInSuspend);
 		pdbgpriv->dbg_suspend_error_cnt++;
-		goto exit;
+	} else {
+		ret = rtw_suspend_common(padapter);
+		if (ret)
+			goto exit;
 	}
 
-	ret = rtw_suspend_common(padapter);
-
-#ifdef CONFIG_RTW_SDIO_PM_KEEP_POWER
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 34))
-	/* Android 4.0 don't support WIFI close power */
-	/* or power down or clock will close after wifi resume, */
-	/* this is sprd's bug in Android 4.0, but sprd don't */
-	/* want to fix it. */
-	/* we have test power under 8723as, power consumption is ok */
-	pm_flag = sdio_get_host_pm_caps(func);
-	RTW_INFO("cmd: %s: suspend: PM flag = 0x%x\n", sdio_func_id(func), pm_flag);
-	if (!(pm_flag & MMC_PM_KEEP_POWER)) {
-		RTW_INFO("%s: cannot remain alive while host is suspended\n", sdio_func_id(func));
-		if (pdbgpriv)
-			pdbgpriv->dbg_suspend_error_cnt++;
-		return -ENOSYS;
-	} else {
+	if (keep_power) {
 		RTW_INFO("cmd: suspend with MMC_PM_KEEP_POWER\n");
 		sdio_set_host_pm_flags(func, MMC_PM_KEEP_POWER);
+	} else {
+		/*
+		 * The host cuts the card power: release the SDIO IRQ, the MMC
+		 * core must not suspend a powered-off card with a claimed IRQ.
+		 * rtw_sdio_resume() enables the function and the IRQ again.
+		 */
+		RTW_INFO("%s: suspend without MMC_PM_KEEP_POWER, card powers off\n",
+			 sdio_func_id(func));
+		sdio_free_irq(psdpriv);
+		psdpriv->sdio_pm_power_off = 1;
 	}
-#endif
-#endif
 exit:
 	return ret;
 }
@@ -1272,6 +1287,27 @@ static int rtw_sdio_resume(struct device *dev)
 
 	pdbgpriv->dbg_resume_cnt++;
 
+	if (psdpriv->sdio_pm_power_off) {
+		psdpriv->sdio_pm_power_off = 0;
+		/*
+		 * The card was powered off and re-initialized by the MMC core.
+		 * With bInSuspend set, rtw_resume_process_normal() enables the
+		 * function and the IRQ again; otherwise restore what probe left.
+		 */
+		if (pwrpriv->bInSuspend == _FALSE) {
+			if (sdio_init(psdpriv) != _SUCCESS ||
+			    sdio_alloc_irq(psdpriv) != _SUCCESS) {
+				pdbgpriv->dbg_resume_error_cnt++;
+				ret = -EIO;
+			}
+			goto exit;
+		}
+	}
+
+	/* rtw_suspend_common() did not run: nothing to resume. */
+	if (pwrpriv->bInSuspend == _FALSE)
+		goto exit;
+
 #ifdef CONFIG_PLATFORM_INTEL_BYT
 	if (0)
 #else
@@ -1295,6 +1331,7 @@ static int rtw_sdio_resume(struct device *dev)
 		}
 #endif
 	}
+exit:
 	pmlmeext->last_scan_time = rtw_get_current_time();
 	RTW_INFO("<========  %s return %d\n", __FUNCTION__, ret);
 	return ret;
