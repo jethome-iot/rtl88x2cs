@@ -1292,7 +1292,8 @@ static int rtw_sdio_resume(struct device *dev)
 		/*
 		 * The card was powered off and re-initialized by the MMC core.
 		 * With bInSuspend set, rtw_resume_process_normal() enables the
-		 * function and the IRQ again; otherwise restore what probe left.
+		 * function again, and the IRQ unless CONFIG_RTW_SDIO_KEEP_IRQ
+		 * keeps it; otherwise restore what probe left.
 		 */
 		if (pwrpriv->bInSuspend == _FALSE) {
 			if (sdio_init(psdpriv) != _SUCCESS ||
@@ -1302,6 +1303,11 @@ static int rtw_sdio_resume(struct device *dev)
 			}
 			goto exit;
 		}
+#if CONFIG_RTW_SDIO_KEEP_IRQ
+		/* rtw_sdio_suspend() released the IRQ the resume path keeps. */
+		if (sdio_alloc_irq(psdpriv) != _SUCCESS)
+			pdbgpriv->dbg_resume_error_cnt++;
+#endif
 	}
 
 	/* rtw_suspend_common() did not run: nothing to resume. */
