@@ -1304,9 +1304,17 @@ static int rtw_sdio_resume(struct device *dev)
 			goto exit;
 		}
 #if CONFIG_RTW_SDIO_KEEP_IRQ
-		/* rtw_sdio_suspend() released the IRQ the resume path keeps. */
-		if (sdio_alloc_irq(psdpriv) != _SUCCESS)
+		/*
+		 * rtw_sdio_suspend() released the IRQ the resume path keeps.
+		 * Without it, do not reopen the interface, as
+		 * rtw_resume_process_normal() does when its own claim fails.
+		 */
+		if (sdio_alloc_irq(psdpriv) != _SUCCESS) {
 			pdbgpriv->dbg_resume_error_cnt++;
+			pwrpriv->bInSuspend = _FALSE;
+			ret = -EIO;
+			goto exit;
+		}
 #endif
 	}
 
