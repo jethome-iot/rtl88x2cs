@@ -5566,6 +5566,7 @@ s32 phydm_cmd(struct dm_struct *dm, char *input, u32 in_len, u8 flag,
 {
 	char *token;
 	u32 argc = 0;
+	u32 used = 0;
 	u32 len;
 	char argv[MAX_ARGC][MAX_ARGV] = {{0}};
 
@@ -5577,9 +5578,14 @@ s32 phydm_cmd(struct dm_struct *dm, char *input, u32 in_len, u8 flag,
 	do {
 		token = strsep(&input, ", ");
 		if (token) {
-			if (strlen(token) < MAX_ARGV)
-				strcpy(argv[argc], token);
-
+			if (strlen(token) >= MAX_ARGV) {
+				PDM_SNPF(out_len, used, output + used,
+					 out_len - used,
+					 "\nPHYDM argument too long, max %d characters\n",
+					 MAX_ARGV - 1);
+				return 0;
+			}
+			strcpy(argv[argc], token);
 			argc++;
 		} else {
 			break;
