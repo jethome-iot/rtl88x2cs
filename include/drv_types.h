@@ -1629,7 +1629,7 @@ struct _ADAPTER {
 
 #ifdef PLATFORM_LINUX
 	_nic_hdl pnetdev;
-	char old_ifname[IFNAMSIZ];
+	char old_ifname[IFNAMSIZ]; /* name dir_dev was created under */
 
 	/* used by rtw_rereg_nd_name related function */
 	struct rereg_nd_name_data {

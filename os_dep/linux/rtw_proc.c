@@ -5393,6 +5393,8 @@ struct proc_dir_entry *rtw_adapter_proc_init(struct net_device *dev)
 	}
 
 	adapter->dir_dev = dir_dev;
+	rtw_strscpy_pad(adapter->old_ifname, dev->name, IFNAMSIZ);
+	adapter->old_ifname[IFNAMSIZ - 1] = '\0';
 
 	for (i = 0; i < adapter_proc_hdls_num; i++) {
 		if (adapter_proc_hdls[i].type == RTW_PROC_HDL_TYPE_SEQ)
@@ -5442,40 +5444,20 @@ void rtw_adapter_proc_deinit(struct net_device *dev)
 	rtw_mcc_proc_deinit(adapter);
 #endif /* CONFIG_MCC_MODE */
 
-	remove_proc_entry(dev->name, drv_proc);
+	remove_proc_entry(adapter->old_ifname, drv_proc);
 
 	adapter->dir_dev = NULL;
 }
 
 void rtw_adapter_proc_replace(struct net_device *dev)
 {
-	struct proc_dir_entry *drv_proc = get_rtw_drv_proc();
-	struct proc_dir_entry *dir_dev = NULL;
 	_adapter *adapter = rtw_netdev_priv(dev);
-	int i;
 
-	dir_dev = adapter->dir_dev;
-
-	if (dir_dev == NULL) {
-		rtw_warn_on(1);
-		return;
-	}
-
-	for (i = 0; i < adapter_proc_hdls_num; i++)
-		remove_proc_entry(adapter_proc_hdls[i].name, dir_dev);
-
-	rtw_odm_proc_deinit(adapter);
-
-#ifdef CONFIG_MCC_MODE
-	rtw_mcc_proc_deinit(adapter);
-#endif /* CONIG_MCC_MODE */
-
-	remove_proc_entry(adapter->old_ifname, drv_proc);
-
-	adapter->dir_dev = NULL;
+	/* no directory if the previous name could not be used */
+	if (adapter->dir_dev != NULL)
+		rtw_adapter_proc_deinit(dev);
 
 	rtw_adapter_proc_init(dev);
-
 }
 
 #endif /* RTW_PROC_FILES */
