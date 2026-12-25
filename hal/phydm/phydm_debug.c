@@ -5592,6 +5592,13 @@ s32 phydm_cmd(struct dm_struct *dm, char *input, u32 in_len, u8 flag,
 		}
 	} while (argc < MAX_ARGC);
 
+	if (input) {
+		PDM_SNPF(out_len, used, output + used, out_len - used,
+			 "\nPHYDM too many arguments, max %d\n",
+			 MAX_ARGC - 1);
+		return 0;
+	}
+
 	phydm_cmd_parser(dm, argv, argc, flag, output, out_len);
 
 	return 0;
