@@ -1647,6 +1647,20 @@ struct _ADAPTER {
 	struct proc_dir_entry *dir_odm;
 	char *phydm_msg; /* unread reply of odm/cmd, owned by whoever xchg()s it out */
 
+	/* last request written to read_reg, btreg_read and btreg_write */
+	_mutex proc_req_mutex;
+	struct rtw_proc_read_reg_req {
+		u32 addr;
+		u32 len;
+	} read_reg_req;
+#ifdef CONFIG_BT_COEXIST
+	struct rtw_proc_btreg_req {
+		u8 type;
+		u16 addr;
+		int error;
+	} btreg_read_req, btreg_write_req;
+#endif
+
 #ifdef CONFIG_MCC_MODE
 	struct proc_dir_entry *dir_mcc;
 #endif /* CONFIG_MCC_MODE */

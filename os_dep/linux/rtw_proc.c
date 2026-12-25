@@ -2982,13 +2982,6 @@ static ssize_t proc_set_btinfo_evt(struct file *file, const char __user *buffer,
 	return count;
 }
 
-static u8 btreg_read_type = 0;
-static u16 btreg_read_addr = 0;
-static int btreg_read_error = 0;
-static u8 btreg_write_type = 0;
-static u16 btreg_write_addr = 0;
-static int btreg_write_error = 0;
-
 static u8 *btreg_type[] = {
 	"rf",
 	"modem",
@@ -3073,21 +3066,26 @@ static int proc_get_btreg_read(struct seq_file *m, void *v)
 {
 	struct net_device *dev;
 	PADAPTER padapter;
+	struct rtw_proc_btreg_req req;
 	u16 ret;
 	u32 data;
 
 
-	if (btreg_read_error)
-		return btreg_read_error;
-
 	dev = m->private;
 	padapter = (PADAPTER)rtw_netdev_priv(dev);
 
-	ret = rtw_btcoex_btreg_read(padapter, btreg_read_type, btreg_read_addr, &data);
+	_enter_critical_mutex_lock(&padapter->proc_req_mutex, NULL);
+	req = padapter->btreg_read_req;
+	_exit_critical_mutex(&padapter->proc_req_mutex, NULL);
+
+	if (req.error)
+		return req.error;
+
+	ret = rtw_btcoex_btreg_read(padapter, req.type, req.addr, &data);
 	if (CHECK_STATUS_CODE_FROM_BT_MP_OPER_RET(ret, BT_STATUS_BT_OP_SUCCESS))
-		RTW_PRINT_SEL(m, "BTREG read: (%s)0x%04X = 0x%08x\n", btreg_type[btreg_read_type], btreg_read_addr, data);
+		RTW_PRINT_SEL(m, "BTREG read: (%s)0x%04X = 0x%08x\n", btreg_type[req.type], req.addr, data);
 	else
-		RTW_PRINT_SEL(m, "BTREG read: (%s)0x%04X read fail. error code = 0x%04x.\n", btreg_type[btreg_read_type], btreg_read_addr, ret);
+		RTW_PRINT_SEL(m, "BTREG read: (%s)0x%04X read fail. error code = 0x%04x.\n", btreg_type[req.type], req.addr, ret);
 
 	return 0;
 }
@@ -3097,6 +3095,8 @@ static ssize_t proc_set_btreg_read(struct file *file, const char __user *buffer,
 	struct net_device *dev = data;
 	PADAPTER padapter;
 	u8 tmp[80] = {0};
+	u8 type = 0;
+	u16 addr = 0;
 	u32 num;
 	int err;
 
@@ -3130,15 +3130,21 @@ static ssize_t proc_set_btreg_read(struct file *file, const char __user *buffer,
 	/* [Coverity] sure tmp end with '\0'(string terminal) */
 	tmp[sizeof(tmp) - 1] = 0;
 
-	err = btreg_parse_str(tmp, &btreg_read_type, &btreg_read_addr, NULL);
+	err = btreg_parse_str(tmp, &type, &addr, NULL);
 	if (err)
 		goto exit;
 
 	RTW_INFO(FUNC_ADPT_FMT ": addr=(%s)0x%X\n",
-		FUNC_ADPT_ARG(padapter), btreg_type[btreg_read_type], btreg_read_addr);
+		FUNC_ADPT_ARG(padapter), btreg_type[type], addr);
 
 exit:
-	btreg_read_error = err;
+	_enter_critical_mutex_lock(&padapter->proc_req_mutex, NULL);
+	if (!err) {
+		padapter->btreg_read_req.type = type;
+		padapter->btreg_read_req.addr = addr;
+	}
+	padapter->btreg_read_req.error = err;
+	_exit_critical_mutex(&padapter->proc_req_mutex, NULL);
 
 	return count;
 }
@@ -3147,25 +3153,30 @@ static int proc_get_btreg_write(struct seq_file *m, void *v)
 {
 	struct net_device *dev;
 	PADAPTER padapter;
+	struct rtw_proc_btreg_req req;
 	u16 ret;
 	u32 data;
 
 
-	if (btreg_write_error < 0)
-		return btreg_write_error;
-	else if (btreg_write_error > 0) {
-		RTW_PRINT_SEL(m, "BTREG write: (%s)0x%04X write fail. error code = 0x%04x.\n", btreg_type[btreg_write_type], btreg_write_addr, btreg_write_error);
-		return 0;
-	}
-
 	dev = m->private;
 	padapter = (PADAPTER)rtw_netdev_priv(dev);
 
-	ret = rtw_btcoex_btreg_read(padapter, btreg_write_type, btreg_write_addr, &data);
+	_enter_critical_mutex_lock(&padapter->proc_req_mutex, NULL);
+	req = padapter->btreg_write_req;
+	_exit_critical_mutex(&padapter->proc_req_mutex, NULL);
+
+	if (req.error < 0)
+		return req.error;
+	else if (req.error > 0) {
+		RTW_PRINT_SEL(m, "BTREG write: (%s)0x%04X write fail. error code = 0x%04x.\n", btreg_type[req.type], req.addr, req.error);
+		return 0;
+	}
+
+	ret = rtw_btcoex_btreg_read(padapter, req.type, req.addr, &data);
 	if (CHECK_STATUS_CODE_FROM_BT_MP_OPER_RET(ret, BT_STATUS_BT_OP_SUCCESS))
-		RTW_PRINT_SEL(m, "BTREG read: (%s)0x%04X = 0x%08x\n", btreg_type[btreg_write_type], btreg_write_addr, data);
+		RTW_PRINT_SEL(m, "BTREG read: (%s)0x%04X = 0x%08x\n", btreg_type[req.type], req.addr, data);
 	else
-		RTW_PRINT_SEL(m, "BTREG read: (%s)0x%04X read fail. error code = 0x%04x.\n", btreg_type[btreg_write_type], btreg_write_addr, ret);
+		RTW_PRINT_SEL(m, "BTREG read: (%s)0x%04X read fail. error code = 0x%04x.\n", btreg_type[req.type], req.addr, ret);
 
 	return 0;
 }
@@ -3175,6 +3186,8 @@ static ssize_t proc_set_btreg_write(struct file *file, const char __user *buffer
 	struct net_device *dev = data;
 	PADAPTER padapter;
 	u8 tmp[80] = {0};
+	u8 type = 0;
+	u16 addr = 0;
 	u32 num;
 	u16 val;
 	u16 ret;
@@ -3208,19 +3221,25 @@ static ssize_t proc_set_btreg_write(struct file *file, const char __user *buffer
 		goto exit;
 	}
 
-	err = btreg_parse_str(tmp, &btreg_write_type, &btreg_write_addr, &val);
+	err = btreg_parse_str(tmp, &type, &addr, &val);
 	if (err)
 		goto exit;
 
 	RTW_INFO(FUNC_ADPT_FMT ": Set (%s)0x%X = 0x%x\n",
-		FUNC_ADPT_ARG(padapter), btreg_type[btreg_write_type], btreg_write_addr, val);
+		FUNC_ADPT_ARG(padapter), btreg_type[type], addr, val);
 
-	ret = rtw_btcoex_btreg_write(padapter, btreg_write_type, btreg_write_addr, val);
+	ret = rtw_btcoex_btreg_write(padapter, type, addr, val);
 	if (!CHECK_STATUS_CODE_FROM_BT_MP_OPER_RET(ret, BT_STATUS_BT_OP_SUCCESS))
 		err = ret;
 
 exit:
-	btreg_write_error = err;
+	_enter_critical_mutex_lock(&padapter->proc_req_mutex, NULL);
+	if (err >= 0) {
+		padapter->btreg_write_req.type = type;
+		padapter->btreg_write_req.addr = addr;
+	}
+	padapter->btreg_write_req.error = err;
+	_exit_critical_mutex(&padapter->proc_req_mutex, NULL);
 
 	return count;
 }

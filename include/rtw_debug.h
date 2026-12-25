@@ -330,6 +330,7 @@ u16 rtw_ap_linking_test_force_asoc_fail(void);
 
 #ifdef CONFIG_PROC_DEBUG
 ssize_t proc_set_write_reg(struct file *file, const char __user *buffer, size_t count, loff_t *pos, void *data);
+#define RTW_PROC_READ_REG_UNSET	0xeeeeeeee
 int proc_get_read_reg(struct seq_file *m, void *v);
 ssize_t proc_set_read_reg(struct file *file, const char __user *buffer, size_t count, loff_t *pos, void *data);
 
