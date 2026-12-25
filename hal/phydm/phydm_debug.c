@@ -5569,15 +5569,15 @@ s32 phydm_cmd(struct dm_struct *dm, char *input, u32 in_len, u8 flag,
 	u32 len;
 	char argv[MAX_ARGC][MAX_ARGV] = {{0}};
 
+	/* echo ends the input with a newline */
+	len = input ? strlen(input) : 0;
+	if (len && input[len - 1] == '\n')
+		input[len - 1] = '\0';
+
 	do {
 		token = strsep(&input, ", ");
 		if (token) {
-			len = strlen(token);
-			/* a command without arguments ends with a newline */
-			if (argc == 0 && !input && len)
-				token[--len] = '\0';
-
-			if (len < MAX_ARGV)
+			if (strlen(token) < MAX_ARGV)
 				strcpy(argv[argc], token);
 
 			argc++;
