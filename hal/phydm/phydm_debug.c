@@ -5566,12 +5566,18 @@ s32 phydm_cmd(struct dm_struct *dm, char *input, u32 in_len, u8 flag,
 {
 	char *token;
 	u32 argc = 0;
-	char argv[MAX_ARGC][MAX_ARGV];
+	u32 len;
+	char argv[MAX_ARGC][MAX_ARGV] = {{0}};
 
 	do {
 		token = strsep(&input, ", ");
 		if (token) {
-			if (strlen(token) <= MAX_ARGV)
+			len = strlen(token);
+			/* a command without arguments ends with a newline */
+			if (argc == 0 && !input && len)
+				token[--len] = '\0';
+
+			if (len < MAX_ARGV)
 				strcpy(argv[argc], token);
 
 			argc++;
@@ -5579,9 +5585,6 @@ s32 phydm_cmd(struct dm_struct *dm, char *input, u32 in_len, u8 flag,
 			break;
 		}
 	} while (argc < MAX_ARGC);
-
-	if (argc == 1)
-		argv[0][strlen(argv[0]) - 1] = '\0';
 
 	phydm_cmd_parser(dm, argv, argc, flag, output, out_len);
 
