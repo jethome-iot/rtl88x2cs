@@ -5214,7 +5214,7 @@ void phydm_cmd_parser(struct dm_struct *dm, char input[][MAX_ARGV],
 		u32 directory = 0;
 
 		#if (DM_ODM_SUPPORT_TYPE & (ODM_CE | ODM_AP))
-		char char_temp;
+		char char_temp = ' ';
 		#else
 		u32 char_temp = ' ';
 		#endif
