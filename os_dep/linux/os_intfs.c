@@ -1746,6 +1746,10 @@ static int rtw_ndev_init(struct net_device *dev)
 	_rtw_mutex_init(&adapter->proc_req_mutex);
 	adapter->read_reg_req.addr = RTW_PROC_READ_REG_UNSET;
 	adapter->read_reg_req.len = 4;
+#ifdef CONFIG_BT_COEXIST
+	_rtw_memset(&adapter->btreg_read_req, 0, sizeof(adapter->btreg_read_req));
+	_rtw_memset(&adapter->btreg_write_req, 0, sizeof(adapter->btreg_write_req));
+#endif
 #endif
 	rtw_adapter_proc_init(dev);
 
