@@ -1645,6 +1645,7 @@ struct _ADAPTER {
 	struct iw_statistics iwstats;
 	struct proc_dir_entry *dir_dev;/* for proc directory */
 	struct proc_dir_entry *dir_odm;
+	char *phydm_msg; /* unread reply of odm/cmd, owned by whoever xchg()s it out */
 
 #ifdef CONFIG_MCC_MODE
 	struct proc_dir_entry *dir_mcc;

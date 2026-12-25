@@ -4988,7 +4988,6 @@ ssize_t proc_set_odm_adaptivity(struct file *file, const char __user *buffer, si
 	return count;
 }
 
-static char *phydm_msg = NULL;
 #define PHYDM_MSG_LEN	80*24*4
 
 static int proc_get_phydm_cmd(struct seq_file *m, void *v)
@@ -4996,24 +4995,25 @@ static int proc_get_phydm_cmd(struct seq_file *m, void *v)
 	struct net_device *netdev;
 	PADAPTER padapter;
 	struct dm_struct *phydm;
+	char *msg;
 
 
 	netdev = m->private;
 	padapter = (PADAPTER)rtw_netdev_priv(netdev);
 	phydm = adapter_to_phydm(padapter);
 
-	if (NULL == phydm_msg) {
-		phydm_msg = rtw_zmalloc(PHYDM_MSG_LEN);
-		if (NULL == phydm_msg)
+	msg = xchg(&padapter->phydm_msg, NULL);
+	if (NULL == msg) {
+		msg = rtw_zmalloc(PHYDM_MSG_LEN);
+		if (NULL == msg)
 			return -ENOMEM;
 
-		phydm_cmd(phydm, NULL, 0, 0, phydm_msg, PHYDM_MSG_LEN);
+		phydm_cmd(phydm, NULL, 0, 0, msg, PHYDM_MSG_LEN);
 	}
 
-	_RTW_PRINT_SEL(m, "%s\n", phydm_msg);
+	_RTW_PRINT_SEL(m, "%s\n", msg);
 
-	rtw_mfree(phydm_msg, PHYDM_MSG_LEN);
-	phydm_msg = NULL;
+	rtw_mfree(msg, PHYDM_MSG_LEN);
 
 	return 0;
 }
@@ -5024,6 +5024,7 @@ static ssize_t proc_set_phydm_cmd(struct file *file, const char __user *buffer, 
 	PADAPTER padapter;
 	struct dm_struct *phydm;
 	char tmp[64] = {0};
+	char *msg;
 
 
 	netdev = (struct net_device *)data;
@@ -5037,19 +5038,21 @@ static ssize_t proc_set_phydm_cmd(struct file *file, const char __user *buffer, 
 		return -EFAULT;
 
 	if (buffer && !copy_from_user(tmp, buffer, count)) {
-		if (NULL == phydm_msg) {
-			phydm_msg = rtw_zmalloc(PHYDM_MSG_LEN);
-			if (NULL == phydm_msg)
-				return -ENOMEM;
-		} else
-			_rtw_memset(phydm_msg, 0, PHYDM_MSG_LEN);
+		msg = rtw_zmalloc(PHYDM_MSG_LEN);
+		if (NULL == msg)
+			return -ENOMEM;
 
-		phydm_cmd(phydm, tmp, count, 1, phydm_msg, PHYDM_MSG_LEN);
+		phydm_cmd(phydm, tmp, count, 1, msg, PHYDM_MSG_LEN);
 
-		if (strlen(phydm_msg) == 0) {
-			rtw_mfree(phydm_msg, PHYDM_MSG_LEN);
-			phydm_msg = NULL;
+		if (strlen(msg) == 0) {
+			rtw_mfree(msg, PHYDM_MSG_LEN);
+			msg = NULL;
 		}
+
+		/* the reply replaces the unread one of the previous command */
+		msg = xchg(&padapter->phydm_msg, msg);
+		if (msg)
+			rtw_mfree(msg, PHYDM_MSG_LEN);
 	}
 
 	return count;
@@ -5201,9 +5204,9 @@ static void rtw_odm_proc_deinit(_adapter	*adapter)
 
 	adapter->dir_odm = NULL;
 
-	if (phydm_msg) {
-		rtw_mfree(phydm_msg, PHYDM_MSG_LEN);
-		phydm_msg = NULL;
+	if (adapter->phydm_msg) {
+		rtw_mfree(adapter->phydm_msg, PHYDM_MSG_LEN);
+		adapter->phydm_msg = NULL;
 	}
 }
 
