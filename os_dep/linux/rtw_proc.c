@@ -5454,10 +5454,9 @@ void rtw_adapter_proc_deinit(struct net_device *dev)
 
 	dir_dev = adapter->dir_dev;
 
-	if (dir_dev == NULL) {
-		rtw_warn_on(1);
+	/* no directory if the interface name could not be used */
+	if (dir_dev == NULL)
 		return;
-	}
 
 	for (i = 0; i < adapter_proc_hdls_num; i++)
 		remove_proc_entry(adapter_proc_hdls[i].name, dir_dev);
@@ -5475,12 +5474,7 @@ void rtw_adapter_proc_deinit(struct net_device *dev)
 
 void rtw_adapter_proc_replace(struct net_device *dev)
 {
-	_adapter *adapter = rtw_netdev_priv(dev);
-
-	/* no directory if the previous name could not be used */
-	if (adapter->dir_dev != NULL)
-		rtw_adapter_proc_deinit(dev);
-
+	rtw_adapter_proc_deinit(dev);
 	rtw_adapter_proc_init(dev);
 }
 
