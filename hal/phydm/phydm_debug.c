@@ -5214,7 +5214,7 @@ void phydm_cmd_parser(struct dm_struct *dm, char input[][MAX_ARGV],
 		u32 directory = 0;
 
 		#if (DM_ODM_SUPPORT_TYPE & (ODM_CE | ODM_AP))
-		char char_temp;
+		char char_temp = ' ';
 		#else
 		u32 char_temp = ' ';
 		#endif
@@ -5566,22 +5566,38 @@ s32 phydm_cmd(struct dm_struct *dm, char *input, u32 in_len, u8 flag,
 {
 	char *token;
 	u32 argc = 0;
-	char argv[MAX_ARGC][MAX_ARGV];
+	u32 used = 0;
+	u32 len;
+	char argv[MAX_ARGC][MAX_ARGV] = {{0}};
+
+	/* echo ends the input with a newline */
+	len = input ? strlen(input) : 0;
+	if (len && input[len - 1] == '\n')
+		input[len - 1] = '\0';
 
 	do {
 		token = strsep(&input, ", ");
 		if (token) {
-			if (strlen(token) <= MAX_ARGV)
-				strcpy(argv[argc], token);
-
+			if (strlen(token) >= MAX_ARGV) {
+				PDM_SNPF(out_len, used, output + used,
+					 out_len - used,
+					 "\nPHYDM argument too long, max %d characters\n",
+					 MAX_ARGV - 1);
+				return 0;
+			}
+			strcpy(argv[argc], token);
 			argc++;
 		} else {
 			break;
 		}
 	} while (argc < MAX_ARGC);
 
-	if (argc == 1)
-		argv[0][strlen(argv[0]) - 1] = '\0';
+	if (input) {
+		PDM_SNPF(out_len, used, output + used, out_len - used,
+			 "\nPHYDM too many arguments, max %d\n",
+			 MAX_ARGC - 1);
+		return 0;
+	}
 
 	phydm_cmd_parser(dm, argv, argc, flag, output, out_len);
 

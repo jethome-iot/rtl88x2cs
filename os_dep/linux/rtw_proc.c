@@ -2982,13 +2982,6 @@ static ssize_t proc_set_btinfo_evt(struct file *file, const char __user *buffer,
 	return count;
 }
 
-static u8 btreg_read_type = 0;
-static u16 btreg_read_addr = 0;
-static int btreg_read_error = 0;
-static u8 btreg_write_type = 0;
-static u16 btreg_write_addr = 0;
-static int btreg_write_error = 0;
-
 static u8 *btreg_type[] = {
 	"rf",
 	"modem",
@@ -3073,21 +3066,26 @@ static int proc_get_btreg_read(struct seq_file *m, void *v)
 {
 	struct net_device *dev;
 	PADAPTER padapter;
+	struct rtw_proc_btreg_req req;
 	u16 ret;
 	u32 data;
 
 
-	if (btreg_read_error)
-		return btreg_read_error;
-
 	dev = m->private;
 	padapter = (PADAPTER)rtw_netdev_priv(dev);
 
-	ret = rtw_btcoex_btreg_read(padapter, btreg_read_type, btreg_read_addr, &data);
+	_enter_critical_mutex_lock(&padapter->proc_req_mutex, NULL);
+	req = padapter->btreg_read_req;
+	_exit_critical_mutex(&padapter->proc_req_mutex, NULL);
+
+	if (req.error)
+		return req.error;
+
+	ret = rtw_btcoex_btreg_read(padapter, req.type, req.addr, &data);
 	if (CHECK_STATUS_CODE_FROM_BT_MP_OPER_RET(ret, BT_STATUS_BT_OP_SUCCESS))
-		RTW_PRINT_SEL(m, "BTREG read: (%s)0x%04X = 0x%08x\n", btreg_type[btreg_read_type], btreg_read_addr, data);
+		RTW_PRINT_SEL(m, "BTREG read: (%s)0x%04X = 0x%08x\n", btreg_type[req.type], req.addr, data);
 	else
-		RTW_PRINT_SEL(m, "BTREG read: (%s)0x%04X read fail. error code = 0x%04x.\n", btreg_type[btreg_read_type], btreg_read_addr, ret);
+		RTW_PRINT_SEL(m, "BTREG read: (%s)0x%04X read fail. error code = 0x%04x.\n", btreg_type[req.type], req.addr, ret);
 
 	return 0;
 }
@@ -3097,6 +3095,8 @@ static ssize_t proc_set_btreg_read(struct file *file, const char __user *buffer,
 	struct net_device *dev = data;
 	PADAPTER padapter;
 	u8 tmp[80] = {0};
+	u8 type = 0;
+	u16 addr = 0;
 	u32 num;
 	int err;
 
@@ -3130,15 +3130,21 @@ static ssize_t proc_set_btreg_read(struct file *file, const char __user *buffer,
 	/* [Coverity] sure tmp end with '\0'(string terminal) */
 	tmp[sizeof(tmp) - 1] = 0;
 
-	err = btreg_parse_str(tmp, &btreg_read_type, &btreg_read_addr, NULL);
+	err = btreg_parse_str(tmp, &type, &addr, NULL);
 	if (err)
 		goto exit;
 
 	RTW_INFO(FUNC_ADPT_FMT ": addr=(%s)0x%X\n",
-		FUNC_ADPT_ARG(padapter), btreg_type[btreg_read_type], btreg_read_addr);
+		FUNC_ADPT_ARG(padapter), btreg_type[type], addr);
 
 exit:
-	btreg_read_error = err;
+	_enter_critical_mutex_lock(&padapter->proc_req_mutex, NULL);
+	if (!err) {
+		padapter->btreg_read_req.type = type;
+		padapter->btreg_read_req.addr = addr;
+	}
+	padapter->btreg_read_req.error = err;
+	_exit_critical_mutex(&padapter->proc_req_mutex, NULL);
 
 	return count;
 }
@@ -3147,25 +3153,30 @@ static int proc_get_btreg_write(struct seq_file *m, void *v)
 {
 	struct net_device *dev;
 	PADAPTER padapter;
+	struct rtw_proc_btreg_req req;
 	u16 ret;
 	u32 data;
 
 
-	if (btreg_write_error < 0)
-		return btreg_write_error;
-	else if (btreg_write_error > 0) {
-		RTW_PRINT_SEL(m, "BTREG write: (%s)0x%04X write fail. error code = 0x%04x.\n", btreg_type[btreg_write_type], btreg_write_addr, btreg_write_error);
-		return 0;
-	}
-
 	dev = m->private;
 	padapter = (PADAPTER)rtw_netdev_priv(dev);
 
-	ret = rtw_btcoex_btreg_read(padapter, btreg_write_type, btreg_write_addr, &data);
+	_enter_critical_mutex_lock(&padapter->proc_req_mutex, NULL);
+	req = padapter->btreg_write_req;
+	_exit_critical_mutex(&padapter->proc_req_mutex, NULL);
+
+	if (req.error < 0)
+		return req.error;
+	else if (req.error > 0) {
+		RTW_PRINT_SEL(m, "BTREG write: (%s)0x%04X write fail. error code = 0x%04x.\n", btreg_type[req.type], req.addr, req.error);
+		return 0;
+	}
+
+	ret = rtw_btcoex_btreg_read(padapter, req.type, req.addr, &data);
 	if (CHECK_STATUS_CODE_FROM_BT_MP_OPER_RET(ret, BT_STATUS_BT_OP_SUCCESS))
-		RTW_PRINT_SEL(m, "BTREG read: (%s)0x%04X = 0x%08x\n", btreg_type[btreg_write_type], btreg_write_addr, data);
+		RTW_PRINT_SEL(m, "BTREG read: (%s)0x%04X = 0x%08x\n", btreg_type[req.type], req.addr, data);
 	else
-		RTW_PRINT_SEL(m, "BTREG read: (%s)0x%04X read fail. error code = 0x%04x.\n", btreg_type[btreg_write_type], btreg_write_addr, ret);
+		RTW_PRINT_SEL(m, "BTREG read: (%s)0x%04X read fail. error code = 0x%04x.\n", btreg_type[req.type], req.addr, ret);
 
 	return 0;
 }
@@ -3175,6 +3186,8 @@ static ssize_t proc_set_btreg_write(struct file *file, const char __user *buffer
 	struct net_device *dev = data;
 	PADAPTER padapter;
 	u8 tmp[80] = {0};
+	u8 type = 0;
+	u16 addr = 0;
 	u32 num;
 	u16 val;
 	u16 ret;
@@ -3208,19 +3221,25 @@ static ssize_t proc_set_btreg_write(struct file *file, const char __user *buffer
 		goto exit;
 	}
 
-	err = btreg_parse_str(tmp, &btreg_write_type, &btreg_write_addr, &val);
+	err = btreg_parse_str(tmp, &type, &addr, &val);
 	if (err)
 		goto exit;
 
 	RTW_INFO(FUNC_ADPT_FMT ": Set (%s)0x%X = 0x%x\n",
-		FUNC_ADPT_ARG(padapter), btreg_type[btreg_write_type], btreg_write_addr, val);
+		FUNC_ADPT_ARG(padapter), btreg_type[type], addr, val);
 
-	ret = rtw_btcoex_btreg_write(padapter, btreg_write_type, btreg_write_addr, val);
+	ret = rtw_btcoex_btreg_write(padapter, type, addr, val);
 	if (!CHECK_STATUS_CODE_FROM_BT_MP_OPER_RET(ret, BT_STATUS_BT_OP_SUCCESS))
 		err = ret;
 
 exit:
-	btreg_write_error = err;
+	_enter_critical_mutex_lock(&padapter->proc_req_mutex, NULL);
+	if (err >= 0) {
+		padapter->btreg_write_req.type = type;
+		padapter->btreg_write_req.addr = addr;
+	}
+	padapter->btreg_write_req.error = err;
+	_exit_critical_mutex(&padapter->proc_req_mutex, NULL);
 
 	return count;
 }
@@ -4988,7 +5007,6 @@ ssize_t proc_set_odm_adaptivity(struct file *file, const char __user *buffer, si
 	return count;
 }
 
-static char *phydm_msg = NULL;
 #define PHYDM_MSG_LEN	80*24*4
 
 static int proc_get_phydm_cmd(struct seq_file *m, void *v)
@@ -4996,24 +5014,25 @@ static int proc_get_phydm_cmd(struct seq_file *m, void *v)
 	struct net_device *netdev;
 	PADAPTER padapter;
 	struct dm_struct *phydm;
+	char *msg;
 
 
 	netdev = m->private;
 	padapter = (PADAPTER)rtw_netdev_priv(netdev);
 	phydm = adapter_to_phydm(padapter);
 
-	if (NULL == phydm_msg) {
-		phydm_msg = rtw_zmalloc(PHYDM_MSG_LEN);
-		if (NULL == phydm_msg)
+	msg = xchg(&padapter->phydm_msg, NULL);
+	if (NULL == msg) {
+		msg = rtw_zmalloc(PHYDM_MSG_LEN);
+		if (NULL == msg)
 			return -ENOMEM;
 
-		phydm_cmd(phydm, NULL, 0, 0, phydm_msg, PHYDM_MSG_LEN);
+		phydm_cmd(phydm, NULL, 0, 0, msg, PHYDM_MSG_LEN);
 	}
 
-	_RTW_PRINT_SEL(m, "%s\n", phydm_msg);
+	_RTW_PRINT_SEL(m, "%s\n", msg);
 
-	rtw_mfree(phydm_msg, PHYDM_MSG_LEN);
-	phydm_msg = NULL;
+	rtw_mfree(msg, PHYDM_MSG_LEN);
 
 	return 0;
 }
@@ -5024,6 +5043,7 @@ static ssize_t proc_set_phydm_cmd(struct file *file, const char __user *buffer, 
 	PADAPTER padapter;
 	struct dm_struct *phydm;
 	char tmp[64] = {0};
+	char *msg;
 
 
 	netdev = (struct net_device *)data;
@@ -5037,19 +5057,21 @@ static ssize_t proc_set_phydm_cmd(struct file *file, const char __user *buffer, 
 		return -EFAULT;
 
 	if (buffer && !copy_from_user(tmp, buffer, count)) {
-		if (NULL == phydm_msg) {
-			phydm_msg = rtw_zmalloc(PHYDM_MSG_LEN);
-			if (NULL == phydm_msg)
-				return -ENOMEM;
-		} else
-			_rtw_memset(phydm_msg, 0, PHYDM_MSG_LEN);
+		msg = rtw_zmalloc(PHYDM_MSG_LEN);
+		if (NULL == msg)
+			return -ENOMEM;
 
-		phydm_cmd(phydm, tmp, count, 1, phydm_msg, PHYDM_MSG_LEN);
+		phydm_cmd(phydm, tmp, count, 1, msg, PHYDM_MSG_LEN);
 
-		if (strlen(phydm_msg) == 0) {
-			rtw_mfree(phydm_msg, PHYDM_MSG_LEN);
-			phydm_msg = NULL;
+		if (strlen(msg) == 0) {
+			rtw_mfree(msg, PHYDM_MSG_LEN);
+			msg = NULL;
 		}
+
+		/* the reply replaces the unread one of the previous command */
+		msg = xchg(&padapter->phydm_msg, msg);
+		if (msg)
+			rtw_mfree(msg, PHYDM_MSG_LEN);
 	}
 
 	return count;
@@ -5061,7 +5083,9 @@ static ssize_t proc_set_phydm_cmd(struct file *file, const char __user *buffer, 
 */
 const struct rtw_proc_hdl odm_proc_hdls[] = {
 	RTW_PROC_HDL_SSEQ("adaptivity", proc_get_odm_adaptivity, proc_set_odm_adaptivity),
-	RTW_PROC_HDL_SZSEQ("cmd", proc_get_phydm_cmd, proc_set_phydm_cmd, PHYDM_MSG_LEN),
+	/* the reply, the newline after it and a spare byte: a full seq_file repeats
+	 * the show, but the reply can be read only once */
+	RTW_PROC_HDL_SZSEQ("cmd", proc_get_phydm_cmd, proc_set_phydm_cmd, PHYDM_MSG_LEN + 1),
 };
 
 const int odm_proc_hdls_num = sizeof(odm_proc_hdls) / sizeof(struct rtw_proc_hdl);
@@ -5201,9 +5225,9 @@ static void rtw_odm_proc_deinit(_adapter	*adapter)
 
 	adapter->dir_odm = NULL;
 
-	if (phydm_msg) {
-		rtw_mfree(phydm_msg, PHYDM_MSG_LEN);
-		phydm_msg = NULL;
+	if (adapter->phydm_msg) {
+		rtw_mfree(adapter->phydm_msg, PHYDM_MSG_LEN);
+		adapter->phydm_msg = NULL;
 	}
 }
 
@@ -5393,6 +5417,8 @@ struct proc_dir_entry *rtw_adapter_proc_init(struct net_device *dev)
 	}
 
 	adapter->dir_dev = dir_dev;
+	rtw_strscpy_pad(adapter->old_ifname, dev->name, IFNAMSIZ);
+	adapter->old_ifname[IFNAMSIZ - 1] = '\0';
 
 	for (i = 0; i < adapter_proc_hdls_num; i++) {
 		if (adapter_proc_hdls[i].type == RTW_PROC_HDL_TYPE_SEQ)
@@ -5428,10 +5454,9 @@ void rtw_adapter_proc_deinit(struct net_device *dev)
 
 	dir_dev = adapter->dir_dev;
 
-	if (dir_dev == NULL) {
-		rtw_warn_on(1);
+	/* no directory if the interface name could not be used */
+	if (dir_dev == NULL)
 		return;
-	}
 
 	for (i = 0; i < adapter_proc_hdls_num; i++)
 		remove_proc_entry(adapter_proc_hdls[i].name, dir_dev);
@@ -5442,40 +5467,15 @@ void rtw_adapter_proc_deinit(struct net_device *dev)
 	rtw_mcc_proc_deinit(adapter);
 #endif /* CONFIG_MCC_MODE */
 
-	remove_proc_entry(dev->name, drv_proc);
+	remove_proc_entry(adapter->old_ifname, drv_proc);
 
 	adapter->dir_dev = NULL;
 }
 
 void rtw_adapter_proc_replace(struct net_device *dev)
 {
-	struct proc_dir_entry *drv_proc = get_rtw_drv_proc();
-	struct proc_dir_entry *dir_dev = NULL;
-	_adapter *adapter = rtw_netdev_priv(dev);
-	int i;
-
-	dir_dev = adapter->dir_dev;
-
-	if (dir_dev == NULL) {
-		rtw_warn_on(1);
-		return;
-	}
-
-	for (i = 0; i < adapter_proc_hdls_num; i++)
-		remove_proc_entry(adapter_proc_hdls[i].name, dir_dev);
-
-	rtw_odm_proc_deinit(adapter);
-
-#ifdef CONFIG_MCC_MODE
-	rtw_mcc_proc_deinit(adapter);
-#endif /* CONIG_MCC_MODE */
-
-	remove_proc_entry(adapter->old_ifname, drv_proc);
-
-	adapter->dir_dev = NULL;
-
+	rtw_adapter_proc_deinit(dev);
 	rtw_adapter_proc_init(dev);
-
 }
 
 #endif /* RTW_PROC_FILES */
