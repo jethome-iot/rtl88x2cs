@@ -140,9 +140,9 @@ jobs:
           # Version and SHA256 of the release tarball move together: Renovate
           # takes the new SHA256 from the release's checksums file.
           # renovate: datasource=github-release-attachments depName=oras-project/oras
-          ORAS_X86_64: v1.4.0 d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1
+          ORAS_X86_64: v1.5.0 a3f9600ede822fa0eacc1160cb27243c1253f62cf2ddada7bebe203c551e6bb6
           # renovate: datasource=github-release-attachments depName=oras-project/oras
-          ORAS_ARM64: v1.4.0 0791fc200831563e498638d30e8ee8aac20ad1da2610760120fe3f770e12a8a4
+          ORAS_ARM64: v1.5.0 26a0cc897d9237b828c997b767d096798cdb46184183e20765d623edaf3eba95
         run: |
           case "$ARCH" in
             x86_64) read -r version sha256 <<< "$ORAS_X86_64"; goarch=amd64 ;;
