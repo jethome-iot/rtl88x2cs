@@ -555,12 +555,12 @@ ssize_t rtw_mbo_proc_non_pref_chans_set(
 	struct net_device *dev = pdata;
 	_adapter *padapter = (_adapter *)rtw_netdev_priv(dev);
 	struct mlme_priv *pmlmepriv = &padapter->mlmepriv;
-	u8 tmp[128] = {0};
+	u8 tmp[129] = {0};
 
 	if (count < 1)
 		return -EFAULT;
 
-	if (count > sizeof(tmp)) {
+	if (count >= sizeof(tmp)) {
 		rtw_warn_on(1);
 		return -EFAULT;
 	}
@@ -630,12 +630,12 @@ ssize_t rtw_mbo_proc_cell_data_set(
 	_adapter *padapter = (_adapter *)rtw_netdev_priv(dev);
 	struct mlme_priv *pmlmepriv = &padapter->mlmepriv;
 	int mbo_cell_data = 0;
-	u8 tmp[8] = {0};
+	u8 tmp[9] = {0};
 
 	if (count < 1)
 		return -EFAULT;
 
-	if (count > sizeof(tmp))
+	if (count >= sizeof(tmp))
 		return -EFAULT;
 
 	if (buffer && !copy_from_user(tmp, buffer, count)) {

@@ -1742,8 +1742,15 @@ static int rtw_ndev_init(struct net_device *dev)
 
 	RTW_PRINT(FUNC_ADPT_FMT" if%d mac_addr="MAC_FMT"\n"
 		, FUNC_ADPT_ARG(adapter), (adapter->iface_id + 1), MAC_ARG(dev->dev_addr));
-	rtw_strscpy_pad(adapter->old_ifname, dev->name, IFNAMSIZ);
-	adapter->old_ifname[IFNAMSIZ - 1] = '\0';
+#ifdef CONFIG_PROC_DEBUG
+	_rtw_mutex_init(&adapter->proc_req_mutex);
+	adapter->read_reg_req.addr = RTW_PROC_READ_REG_UNSET;
+	adapter->read_reg_req.len = 4;
+#ifdef CONFIG_BT_COEXIST
+	_rtw_memset(&adapter->btreg_read_req, 0, sizeof(adapter->btreg_read_req));
+	_rtw_memset(&adapter->btreg_write_req, 0, sizeof(adapter->btreg_write_req));
+#endif
+#endif
 	rtw_adapter_proc_init(dev);
 
 	return 0;
